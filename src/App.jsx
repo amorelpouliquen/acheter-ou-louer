@@ -1,1203 +1,371 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import ComparisonCards from './components/ComparisonCards.jsx'
-import HeaderSummary from './components/HeaderSummary.jsx'
-import QuestionnaireRoute from './components/QuestionnaireRoute.jsx'
-import ResultsSummary from './components/ResultsSummary.jsx'
-import ScenarioForm from './components/ScenarioForm.jsx'
+import { changePricingMode, DEFAULT_INPUTS, EXAMPLE_INPUTS, validateInputs } from './inputs.js'
+import { calculateScenario } from './model.js'
+import { formatDuration, formatEuro, optionLabel } from './format.js'
+import { makeShareUrl, migrateLocation, readLocation } from './share.js'
+import { createScenarioStore } from './scenarioStore.js'
+import SimulationForm, { GuideProgress } from './components/SimulationForm.jsx'
+import Dialog, { ShareDialogContent } from './components/Dialog.jsx'
+import Results from './components/Results.jsx'
 import ScenarioLibrary from './components/ScenarioLibrary.jsx'
-import { assetUrl } from './baseUrl.js'
+import Methodology from './components/Methodology.jsx'
+import Icon from './components/Icons.jsx'
 
-const STORAGE_KEY = 'simulateur-achat-scenarios'
-const STORAGE_DB_NAME = 'simulateur-achat-db'
-const STORAGE_STORE_NAME = 'app-state'
-const STORAGE_RECORD_ID = 'saved-scenarios'
-const SHARE_QUERY_PARAM = 'simulation'
-const SHARE_PAYLOAD_VERSION = 1
-const TIMELINE_YEARS = 25
-const PRICING_MODES = {
-  total: 'total',
-  sqm: 'sqm',
-}
+const routes = [
+  ['/', 'Simulateur'],
+  ['/scenarios', 'Mes simulations'],
+  ['/methodologie', 'Méthodologie'],
+]
 
-const EMPTY_INPUTS = {
-  scenarioName: '',
-  horizonYears: null,
-  pricingMode: PRICING_MODES.total,
-  surfaceSqm: null,
-  purchasePrice: null,
-  monthlyRent: null,
-  purchasePricePerSqm: null,
-  monthlyRentPerSqm: null,
-  agencyFeePercent: 5,
-  notaryFeePercent: 7.5,
-  downPayment: 100000,
-  mortgageRate: 3.5,
-  loanDurationYears: 25,
-  ownerMonthlyCharges: null,
-  renterMonthlyCharges: null,
-  yearlyPropertyTax: 2600,
-  yearlyMaintenanceBudget: 1200,
-  yearlyRentInflation: 2,
-  yearlyPropertyGrowth: 2,
-  opportunityReturn: 5,
-}
-
-const CALCULATION_INPUT_DEFAULTS = {
-  scenarioName: 'Nouveau scénario',
-  horizonYears: 1,
-  pricingMode: PRICING_MODES.total,
-  surfaceSqm: 1,
-  purchasePrice: 0,
-  monthlyRent: 0,
-  purchasePricePerSqm: 0,
-  monthlyRentPerSqm: 0,
-  agencyFeePercent: 5,
-  notaryFeePercent: 7.5,
-  downPayment: 100000,
-  mortgageRate: 3.5,
-  loanDurationYears: 25,
-  ownerMonthlyCharges: 0,
-  renterMonthlyCharges: 0,
-  yearlyPropertyTax: 0,
-  yearlyMaintenanceBudget: 0,
-  yearlyRentInflation: 0,
-  yearlyPropertyGrowth: 0,
-  opportunityReturn: 0,
-}
-
-const FIELD_META = {
-  scenarioName: {
-    id: 'scenarioName',
-    label: 'Nom du scénario',
-    type: 'text',
-    placeholder: '',
-  },
-  surfaceSqm: {
-    id: 'surfaceSqm',
-    label: 'Surface',
-    unit: 'm²',
-    type: 'number',
-    min: 1,
-    step: 1,
-    placeholder: '',
-  },
-  horizonYears: {
-    id: 'horizonYears',
-    label: 'Horizon',
-    unit: 'ans',
-    type: 'number',
-    min: 1,
-    step: 1,
-    placeholder: '',
-  },
-  purchasePrice: {
-    id: 'purchasePrice',
-    label: "Prix d'achat",
-    unit: 'EUR',
-    type: 'number',
-    min: 0,
-    step: 1000,
-    placeholder: '',
-  },
-  monthlyRent: {
-    id: 'monthlyRent',
-    label: 'Loyer mensuel',
-    unit: 'EUR/mois',
-    type: 'number',
-    min: 0,
-    step: 50,
-    placeholder: '',
-  },
-  purchasePricePerSqm: {
-    id: 'purchasePricePerSqm',
-    label: "Prix d'achat au m²",
-    unit: 'EUR/m²',
-    type: 'number',
-    min: 0,
-    step: 100,
-    placeholder: '',
-  },
-  monthlyRentPerSqm: {
-    id: 'monthlyRentPerSqm',
-    label: 'Loyer au m²',
-    unit: 'EUR/m²/mois',
-    type: 'number',
-    min: 0,
-    step: 1,
-    placeholder: '',
-  },
-  downPayment: {
-    id: 'downPayment',
-    label: 'Apport',
-    unit: 'EUR',
-    type: 'number',
-    min: 0,
-    step: 1000,
-    placeholder: '100000',
-  },
-  mortgageRate: {
-    id: 'mortgageRate',
-    label: 'Taux crédit',
-    unit: '%',
-    type: 'number',
-    min: 0,
-    step: 0.1,
-    decimals: true,
-    placeholder: '3.5',
-  },
-  loanDurationYears: {
-    id: 'loanDurationYears',
-    label: 'Durée du crédit',
-    unit: 'ans',
-    type: 'number',
-    min: 1,
-    step: 1,
-    placeholder: '25',
-  },
-  agencyFeePercent: {
-    id: 'agencyFeePercent',
-    label: 'Frais d’agence',
-    unit: '%',
-    type: 'number',
-    min: 0,
-    step: 0.5,
-    decimals: true,
-    placeholder: '5',
-  },
-  notaryFeePercent: {
-    id: 'notaryFeePercent',
-    label: 'Frais de notaire',
-    unit: '%',
-    type: 'number',
-    min: 0,
-    step: 0.5,
-    decimals: true,
-    placeholder: '7.5',
-  },
-  ownerMonthlyCharges: {
-    id: 'ownerMonthlyCharges',
-    label: 'Charges propriétaire',
-    unit: 'EUR/mois',
-    type: 'number',
-    min: 0,
-    step: 10,
-    placeholder: '',
-  },
-  renterMonthlyCharges: {
-    id: 'renterMonthlyCharges',
-    label: 'Charges locataire',
-    unit: 'EUR/mois',
-    type: 'number',
-    min: 0,
-    step: 10,
-    placeholder: '',
-  },
-  yearlyPropertyTax: {
-    id: 'yearlyPropertyTax',
-    label: 'Taxe foncière',
-    unit: 'EUR/an',
-    type: 'number',
-    min: 0,
-    step: 100,
-    placeholder: '2600',
-  },
-  yearlyMaintenanceBudget: {
-    id: 'yearlyMaintenanceBudget',
-    label: 'Entretien',
-    unit: 'EUR/an',
-    type: 'number',
-    min: 0,
-    step: 100,
-    placeholder: '1200',
-  },
-  yearlyRentInflation: {
-    id: 'yearlyRentInflation',
-    label: 'Inflation loyers',
-    unit: '%',
-    type: 'number',
-    min: -20,
-    step: 0.1,
-    decimals: true,
-    placeholder: '2',
-  },
-  yearlyPropertyGrowth: {
-    id: 'yearlyPropertyGrowth',
-    label: 'Valorisation du bien',
-    unit: '%',
-    type: 'number',
-    min: -20,
-    step: 0.1,
-    decimals: true,
-    placeholder: '2',
-  },
-  opportunityReturn: {
-    id: 'opportunityReturn',
-    label: 'Rendement alternatif',
-    unit: '%',
-    type: 'number',
-    min: -20,
-    step: 0.1,
-    decimals: true,
-    placeholder: '5',
-  },
-}
-
-const EURO = new Intl.NumberFormat('fr-FR', {
-  style: 'currency',
-  currency: 'EUR',
-  maximumFractionDigits: 0,
-})
-
-const NUMBER = new Intl.NumberFormat('fr-FR', {
-  maximumFractionDigits: 1,
-})
-
-function formatCurrency(value) {
-  return EURO.format(Math.round(value || 0))
-}
-
-function formatNumber(value) {
-  return NUMBER.format(value || 0)
-}
-
-function parseFiniteNumber(value) {
-  if (value === '' || value === null || value === undefined) {
-    return null
-  }
-
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : null
-}
-
-function normalizeInputs(rawInputs = {}) {
-  const merged = { ...EMPTY_INPUTS, ...rawInputs }
-  const pricingMode = merged.pricingMode === PRICING_MODES.sqm ? PRICING_MODES.sqm : PRICING_MODES.total
-  const surfaceSqmValue = parseFiniteNumber(merged.surfaceSqm)
-  const surfaceSqm = surfaceSqmValue === null ? null : Math.max(surfaceSqmValue, 1)
-  const horizonYearsValue = parseFiniteNumber(merged.horizonYears)
-  const horizonYears = horizonYearsValue === null ? null : Math.max(horizonYearsValue, 1)
-  const purchasePriceValue = parseFiniteNumber(merged.purchasePrice)
-  const monthlyRentValue = parseFiniteNumber(merged.monthlyRent)
-  const purchasePricePerSqmValue = parseFiniteNumber(merged.purchasePricePerSqm)
-  const monthlyRentPerSqmValue = parseFiniteNumber(merged.monthlyRentPerSqm)
-
-  const purchasePrice =
-    purchasePriceValue ??
-    (purchasePricePerSqmValue !== null && surfaceSqm !== null ? purchasePricePerSqmValue * surfaceSqm : null)
-  const monthlyRent =
-    monthlyRentValue ??
-    (monthlyRentPerSqmValue !== null && surfaceSqm !== null ? monthlyRentPerSqmValue * surfaceSqm : null)
-
-  const purchasePricePerSqm =
-    purchasePricePerSqmValue ?? (purchasePrice !== null && surfaceSqm !== null ? purchasePrice / surfaceSqm : null)
-  const monthlyRentPerSqm =
-    monthlyRentPerSqmValue ?? (monthlyRent !== null && surfaceSqm !== null ? monthlyRent / surfaceSqm : null)
-
-  return {
-    ...merged,
-    scenarioName: typeof merged.scenarioName === 'string' ? merged.scenarioName : '',
-    horizonYears,
-    pricingMode,
-    surfaceSqm,
-    purchasePrice,
-    monthlyRent,
-    purchasePricePerSqm,
-    monthlyRentPerSqm,
-    agencyFeePercent: parseFiniteNumber(merged.agencyFeePercent),
-    notaryFeePercent: parseFiniteNumber(merged.notaryFeePercent),
-    downPayment: parseFiniteNumber(merged.downPayment),
-    mortgageRate: parseFiniteNumber(merged.mortgageRate),
-    loanDurationYears: parseFiniteNumber(merged.loanDurationYears),
-    ownerMonthlyCharges: parseFiniteNumber(merged.ownerMonthlyCharges),
-    renterMonthlyCharges: parseFiniteNumber(merged.renterMonthlyCharges),
-    yearlyPropertyTax: parseFiniteNumber(merged.yearlyPropertyTax),
-    yearlyMaintenanceBudget: parseFiniteNumber(merged.yearlyMaintenanceBudget),
-    yearlyRentInflation: parseFiniteNumber(merged.yearlyRentInflation),
-    yearlyPropertyGrowth: parseFiniteNumber(merged.yearlyPropertyGrowth),
-    opportunityReturn: parseFiniteNumber(merged.opportunityReturn),
-  }
-}
-
-function resolveCalculationInputs(rawInputs) {
-  const normalizedInputs = normalizeInputs(rawInputs)
-  const surfaceSqm = Math.max(normalizedInputs.surfaceSqm ?? CALCULATION_INPUT_DEFAULTS.surfaceSqm, 1)
-  const horizonYears = Math.max(normalizedInputs.horizonYears ?? CALCULATION_INPUT_DEFAULTS.horizonYears, 1)
-  const loanDurationYears = Math.max(
-    normalizedInputs.loanDurationYears ?? CALCULATION_INPUT_DEFAULTS.loanDurationYears,
-    1,
-  )
-  const purchasePrice =
-    normalizedInputs.purchasePrice ??
-    (normalizedInputs.purchasePricePerSqm ?? CALCULATION_INPUT_DEFAULTS.purchasePricePerSqm) * surfaceSqm
-  const monthlyRent =
-    normalizedInputs.monthlyRent ??
-    (normalizedInputs.monthlyRentPerSqm ?? CALCULATION_INPUT_DEFAULTS.monthlyRentPerSqm) * surfaceSqm
-
-  return {
-    ...normalizedInputs,
-    scenarioName: normalizedInputs.scenarioName || CALCULATION_INPUT_DEFAULTS.scenarioName,
-    surfaceSqm,
-    horizonYears,
-    purchasePrice,
-    monthlyRent,
-    purchasePricePerSqm: normalizedInputs.purchasePricePerSqm ?? purchasePrice / surfaceSqm,
-    monthlyRentPerSqm: normalizedInputs.monthlyRentPerSqm ?? monthlyRent / surfaceSqm,
-    agencyFeePercent: normalizedInputs.agencyFeePercent ?? CALCULATION_INPUT_DEFAULTS.agencyFeePercent,
-    notaryFeePercent: normalizedInputs.notaryFeePercent ?? CALCULATION_INPUT_DEFAULTS.notaryFeePercent,
-    downPayment: normalizedInputs.downPayment ?? CALCULATION_INPUT_DEFAULTS.downPayment,
-    mortgageRate: normalizedInputs.mortgageRate ?? CALCULATION_INPUT_DEFAULTS.mortgageRate,
-    loanDurationYears,
-    ownerMonthlyCharges:
-      normalizedInputs.ownerMonthlyCharges ?? CALCULATION_INPUT_DEFAULTS.ownerMonthlyCharges,
-    renterMonthlyCharges:
-      normalizedInputs.renterMonthlyCharges ?? CALCULATION_INPUT_DEFAULTS.renterMonthlyCharges,
-    yearlyPropertyTax: normalizedInputs.yearlyPropertyTax ?? CALCULATION_INPUT_DEFAULTS.yearlyPropertyTax,
-    yearlyMaintenanceBudget:
-      normalizedInputs.yearlyMaintenanceBudget ?? CALCULATION_INPUT_DEFAULTS.yearlyMaintenanceBudget,
-    yearlyRentInflation:
-      normalizedInputs.yearlyRentInflation ?? CALCULATION_INPUT_DEFAULTS.yearlyRentInflation,
-    yearlyPropertyGrowth:
-      normalizedInputs.yearlyPropertyGrowth ?? CALCULATION_INPUT_DEFAULTS.yearlyPropertyGrowth,
-    opportunityReturn: normalizedInputs.opportunityReturn ?? CALCULATION_INPUT_DEFAULTS.opportunityReturn,
-  }
-}
-
-function readLocalBackup() {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) {
-      return []
-    }
-
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed)
-      ? parsed.map((entry) => ({
-          id: entry.id,
-          name: entry.name,
-          createdAt: entry.createdAt,
-          inputs: normalizeInputs(entry.inputs),
-        }))
-      : []
-  } catch {
-    return []
-  }
-}
-
-function toBase64Url(value) {
-  const bytes = new TextEncoder().encode(value)
-  let binary = ''
-
-  bytes.forEach((byte) => {
-    binary += String.fromCharCode(byte)
-  })
-
-  return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
-}
-
-function fromBase64Url(value) {
-  const normalized = value.replace(/-/g, '+').replace(/_/g, '/')
-  const padding = '='.repeat((4 - (normalized.length % 4)) % 4)
-  const binary = window.atob(`${normalized}${padding}`)
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0))
-  return new TextDecoder().decode(bytes)
-}
-
-function createSharePayload(entry) {
-  return {
-    v: SHARE_PAYLOAD_VERSION,
-    id: entry.id,
-    name: entry.name,
-    createdAt: entry.createdAt,
-    inputs: normalizeInputs(entry.inputs),
-  }
-}
-
-function buildShareUrl(entry) {
-  if (typeof window === 'undefined') {
-    return ''
-  }
-
-  const url = new URL(window.location.href)
-  url.hash = ''
-  url.searchParams.set(SHARE_QUERY_PARAM, toBase64Url(JSON.stringify(createSharePayload(entry))))
-  return url.toString()
-}
-
-function readSharedScenarioFromUrl() {
-  if (typeof window === 'undefined') {
-    return null
-  }
-
-  try {
-    const url = new URL(window.location.href)
-    const rawPayload = url.searchParams.get(SHARE_QUERY_PARAM)
-
-    if (!rawPayload) {
-      return null
-    }
-
-    const parsed = JSON.parse(fromBase64Url(rawPayload))
-
-    if (!parsed || parsed.v !== SHARE_PAYLOAD_VERSION || typeof parsed !== 'object') {
-      return null
-    }
-
-    return {
-      id: typeof parsed.id === 'string' && parsed.id ? parsed.id : crypto.randomUUID(),
-      name: typeof parsed.name === 'string' && parsed.name ? parsed.name : 'Scénario partagé',
-      createdAt: typeof parsed.createdAt === 'string' ? parsed.createdAt : new Date().toISOString(),
-      inputs: normalizeInputs(parsed.inputs),
-    }
-  } catch {
-    return null
-  }
-}
-
-function openStorageDb() {
-  return new Promise((resolve, reject) => {
-    if (!window.indexedDB) {
-      reject(new Error('IndexedDB indisponible'))
-      return
-    }
-
-    const request = window.indexedDB.open(STORAGE_DB_NAME, 1)
-
-    request.onupgradeneeded = () => {
-      const db = request.result
-      if (!db.objectStoreNames.contains(STORAGE_STORE_NAME)) {
-        db.createObjectStore(STORAGE_STORE_NAME, { keyPath: 'id' })
-      }
-    }
-
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
+function scrollTo(id) {
+  requestAnimationFrame(() => {
+    const target = document.getElementById(id)
+    if (!target) return
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'start' })
   })
 }
 
-function readPersistedScenarios() {
-  return new Promise((resolve) => {
-    openStorageDb()
-      .then((db) => {
-        const transaction = db.transaction(STORAGE_STORE_NAME, 'readonly')
-        const store = transaction.objectStore(STORAGE_STORE_NAME)
-        const request = store.get(STORAGE_RECORD_ID)
-
-        request.onsuccess = () => {
-          db.close()
-          const value = request.result?.value
-          resolve(
-            Array.isArray(value)
-              ? value.map((entry) => ({
-                  id: entry.id,
-                  name: entry.name,
-                  createdAt: entry.createdAt,
-                  inputs: normalizeInputs(entry.inputs),
-                }))
-              : readLocalBackup(),
-          )
-        }
-        request.onerror = () => {
-          db.close()
-          resolve(readLocalBackup())
-        }
-      })
-      .catch(() => {
-        resolve(readLocalBackup())
-      })
-  })
-}
-
-function persistScenarios(scenarios) {
-  const serializedScenarios = scenarios.map((entry) => ({
-    id: entry.id,
-    name: entry.name,
-    createdAt: entry.createdAt,
-    inputs: normalizeInputs(entry.inputs),
-  }))
-
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(serializedScenarios))
-  } catch {
-    // Keep IndexedDB as primary path when localStorage write fails.
-  }
-
-  return openStorageDb()
-    .then((db) => {
-      const transaction = db.transaction(STORAGE_STORE_NAME, 'readwrite')
-      const store = transaction.objectStore(STORAGE_STORE_NAME)
-      store.put({ id: STORAGE_RECORD_ID, value: serializedScenarios, updatedAt: Date.now() })
-
-      return new Promise((resolve, reject) => {
-        transaction.oncomplete = () => {
-          db.close()
-          resolve()
-        }
-        transaction.onerror = () => {
-          db.close()
-          reject(transaction.error)
-        }
-      })
-    })
-    .catch(() => undefined)
-}
-
-function calculateLoanPayment(principal, yearlyRate, durationYears) {
-  if (principal <= 0 || durationYears <= 0) {
-    return 0
-  }
-
-  const monthlyRate = yearlyRate / 100 / 12
-  const totalMonths = durationYears * 12
-
-  if (monthlyRate === 0) {
-    return principal / totalMonths
-  }
-
-  return (principal * monthlyRate) / (1 - (1 + monthlyRate) ** -totalMonths)
-}
-
-function amortizeLoan(principal, yearlyRate, durationYears, monthsObserved) {
-  const payment = calculateLoanPayment(principal, yearlyRate, durationYears)
-  const monthlyRate = yearlyRate / 100 / 12
-  const totalMonths = durationYears * 12
-  const observedMonths = Math.min(totalMonths, Math.max(monthsObserved, 0))
-
-  let balance = principal
-  let totalInterestPaid = 0
-  let totalPrincipalPaid = 0
-
-  for (let month = 0; month < observedMonths; month += 1) {
-    const interest = monthlyRate === 0 ? 0 : balance * monthlyRate
-    const principalPaid = Math.min(payment - interest, balance)
-    balance = Math.max(balance - principalPaid, 0)
-    totalInterestPaid += interest
-    totalPrincipalPaid += principalPaid
-  }
-
-  return {
-    payment,
-    remainingBalance: balance,
-    totalInterestPaid,
-    totalPrincipalPaid,
-  }
-}
-
-function futureValue(capital, yearlyRate, years) {
-  if (capital <= 0 || years <= 0) {
-    return capital
-  }
-
-  return capital * (1 + yearlyRate / 100) ** years
-}
-
-function futureValueOfAnnualContributions(annualContribution, yearlyRate, years) {
-  if (annualContribution <= 0 || years <= 0) {
-    return 0
-  }
-
-  if (yearlyRate <= 0) {
-    return annualContribution * years
-  }
-
-  const rate = yearlyRate / 100
-  let value = 0
-
-  for (let year = 0; year < years; year += 1) {
-    value = value * (1 + rate) + annualContribution
-  }
-
-  return value
-}
-
-function sumGrowingMonthlyPayment(baseMonthly, yearlyGrowth, years) {
-  let total = 0
-
-  for (let year = 0; year < Math.max(years, 0); year += 1) {
-    total += baseMonthly * 12 * (1 + yearlyGrowth / 100) ** year
-  }
-
-  return total
-}
-
-function computeScenario(inputs) {
-  const normalizedInputs = resolveCalculationInputs(inputs)
-  const { purchasePrice, monthlyRent } = normalizedInputs
-  const acquisitionFees =
-    purchasePrice * ((normalizedInputs.agencyFeePercent + normalizedInputs.notaryFeePercent) / 100)
-  const totalAcquisitionCost = purchasePrice + acquisitionFees
-  const effectiveDownPayment = Math.min(normalizedInputs.downPayment, totalAcquisitionCost)
-  const loanPrincipal = Math.max(totalAcquisitionCost - effectiveDownPayment, 0)
-  const monthsObserved = normalizedInputs.horizonYears * 12
-
-  const amortization = amortizeLoan(
-    loanPrincipal,
-    normalizedInputs.mortgageRate,
-    normalizedInputs.loanDurationYears,
-    monthsObserved,
-  )
-
-  const ownerChargesTotal =
-    normalizedInputs.ownerMonthlyCharges * 12 * normalizedInputs.horizonYears +
-    normalizedInputs.yearlyPropertyTax * normalizedInputs.horizonYears +
-    normalizedInputs.yearlyMaintenanceBudget * normalizedInputs.horizonYears
-
-  const investedCapitalGain =
-    futureValue(effectiveDownPayment, normalizedInputs.opportunityReturn, normalizedInputs.horizonYears) -
-    effectiveDownPayment
-  const propertyValue =
-    purchasePrice * (1 + normalizedInputs.yearlyPropertyGrowth / 100) ** normalizedInputs.horizonYears
-  const equityRecovered = propertyValue - amortization.remainingBalance
-  const ownerGrossCost =
-    acquisitionFees +
-    ownerChargesTotal +
-    amortization.totalInterestPaid +
-    investedCapitalGain
-  const yearsAfterLoan = Math.max(normalizedInputs.horizonYears - normalizedInputs.loanDurationYears, 0)
-  const ownerPostLoanAnnualSavings = amortization.payment * 12
-  const ownerPostLoanInvestmentValue = futureValueOfAnnualContributions(
-    ownerPostLoanAnnualSavings,
-    normalizedInputs.opportunityReturn,
-    yearsAfterLoan,
-  )
-  const ownerPostLoanSavingsPrincipal = ownerPostLoanAnnualSavings * yearsAfterLoan
-  const ownerPostLoanInvestmentGain = ownerPostLoanInvestmentValue - ownerPostLoanSavingsPrincipal
-  const ownerNetCost =
-    ownerGrossCost + effectiveDownPayment - equityRecovered - ownerPostLoanInvestmentGain
-
-  const totalRentPaid = sumGrowingMonthlyPayment(
-    monthlyRent,
-    normalizedInputs.yearlyRentInflation,
-    normalizedInputs.horizonYears,
-  )
-  const renterChargesTotal = normalizedInputs.renterMonthlyCharges * 12 * normalizedInputs.horizonYears
-  const renterInvestmentValue = futureValue(
-    effectiveDownPayment,
-    normalizedInputs.opportunityReturn,
-    normalizedInputs.horizonYears,
-  )
-  const renterInvestmentGain = renterInvestmentValue - effectiveDownPayment
-  const rentGrossCost = totalRentPaid + renterChargesTotal
-  const rentNetCost = rentGrossCost - renterInvestmentGain
-
-  return {
-    purchasePrice,
-    acquisitionFees,
-    totalAcquisitionCost,
-    loanPrincipal,
-    monthlyLoanPayment: amortization.payment,
-    remainingBalance: amortization.remainingBalance,
-    interestPaid: amortization.totalInterestPaid,
-    principalPaid: amortization.totalPrincipalPaid,
-    ownerChargesTotal,
-    investedCapitalGain,
-    ownerPostLoanInvestmentGain,
-    ownerPostLoanInvestmentValue,
-    ownerPostLoanSavingsPrincipal,
-    yearsAfterLoan,
-    propertyValue,
-    equityRecovered,
-    ownerNetCost,
-    monthlyRent,
-    totalRentPaid,
-    renterChargesTotal,
-    renterInvestedCapital: effectiveDownPayment,
-    renterInvestmentGain,
-    rentNetCost,
-    advantage: rentNetCost - ownerNetCost,
-  }
-}
-
-function computeTimeline(inputs) {
-  const points = []
-
-  for (let year = 1; year <= TIMELINE_YEARS; year += 1) {
-    const snapshot = computeScenario({ ...inputs, horizonYears: year })
-    points.push({
-      year,
-      ownerNetCost: snapshot.ownerNetCost,
-      rentNetCost: snapshot.rentNetCost,
-      advantage: snapshot.advantage,
-    })
-  }
-
-  let crossoverYear = null
-
-  for (let index = 1; index < points.length; index += 1) {
-    const previous = points[index - 1]
-    const current = points[index]
-
-    if (
-      (previous.advantage <= 0 && current.advantage >= 0) ||
-      (previous.advantage >= 0 && current.advantage <= 0)
-    ) {
-      crossoverYear = current.year
-      break
-    }
-  }
-
-  return { points, crossoverYear }
-}
-
-function computeSensitivityTimeline(inputs, delta) {
-  const adjustedReturn =
-    (Number(inputs.opportunityReturn) || CALCULATION_INPUT_DEFAULTS.opportunityReturn) + delta
-  return computeTimeline({ ...inputs, opportunityReturn: adjustedReturn })
-}
-
-function StickySummaryBar({ buyWins, scenario, inputs, formatCurrency, activeSection, onJump }) {
+function Header({ route, onNavigate }) {
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-800 bg-[#020617]/95 px-3 py-3 backdrop-blur md:hidden">
-      <div className="mx-auto flex max-w-md items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">
-            <span>{buyWins ? 'Acheter' : 'Louer'}</span>
-            <span className="h-1 w-1 rounded-full bg-slate-500" />
-            <span>{inputs.horizonYears ?? '—'} ans</span>
-          </div>
-          <div className="mt-1 text-sm font-semibold text-slate-100">{formatCurrency(Math.abs(scenario.advantage))}</div>
-          <div className="text-xs text-slate-400">Mensualité {formatCurrency(scenario.monthlyLoanPayment)}</div>
-        </div>
-        <button
-          type="button"
-          onClick={() => onJump(activeSection === 'results' ? 'params' : 'results')}
-          className="cta-primary min-h-11 rounded-lg px-4 text-sm font-semibold"
-        >
-          {activeSection === 'results' ? 'Modifier' : 'Résultats'}
-        </button>
+    <header className="site-header">
+      <div className="shell header-inner">
+        <a className="brand" href="/" onClick={onNavigate('/')}>
+          <span className="brand-mark"><Icon name="home" size={23} /></span>
+          <span>Louer ou acheter</span>
+        </a>
+        <nav aria-label="Navigation principale">
+          {routes.map(([path, label]) => <a key={path} href={path} onClick={onNavigate(path)} aria-current={path === route ? 'page' : undefined}>{label}</a>)}
+        </nav>
+        <a className="button button-quiet header-guide" href={route === '/form' ? '/' : '/form'} onClick={onNavigate(route === '/form' ? '/' : '/form')}>
+          {route === '/form' ? 'Simulateur' : 'Mode guidé'} <Icon name="arrow" size={15} />
+        </a>
+      </div>
+    </header>
+  )
+}
+
+function LandingHero({ onNavigate }) {
+  return (
+    <header className="hero">
+      <div>
+        <p className="eyebrow"><span></span> Résidence principale · France</p>
+        <h1 id="page-title" tabIndex={-1}>Louer ou <em>acheter&nbsp;?</em></h1>
+        <p className="hero-description">Comparez le budget mensuel et le patrimoine que chaque option vous laisserait à l’horizon choisi.</p>
+      </div>
+      <a className="hero-guide" href="/form" onClick={onNavigate('/form')}>
+        <span className="hero-guide-icon"><Icon name="arrow" size={22} /></span>
+        <span><strong>Vous préférez être guidé ?</strong><small>Construisez votre simulation en trois étapes.</small></span>
+        <Icon name="arrow" size={19} />
+      </a>
+    </header>
+  )
+}
+
+function PageIntro({ title, children }) {
+  return <header className="page-intro"><h1 id="page-title" tabIndex={-1}>{title}</h1><p>{children}</p></header>
+}
+
+function Footer({ onNavigate }) {
+  return <footer className="site-footer">
+    <div className="shell footer-inner">
+      <p><Icon name="lock" size={17} /> Calcul effectué dans votre navigateur.</p>
+      <div>
+        <a href="/methodologie#confidentialite" onClick={onNavigate('/methodologie#confidentialite')}>Confidentialité</a>
+        <a href="https://github.com/amorelpouliquen/acheter-ou-louer">Code source</a>
       </div>
     </div>
-  )
+  </footer>
 }
 
-function getCurrentRoute() {
-  if (typeof window === 'undefined') {
-    return '/'
-  }
-
-  return window.location.hash === '#/form' ? '/form' : '/'
+function MobileBar({ scenario, tab, onChange, onReview }) {
+  return <div className="mobile-bar">
+    <div>{scenario ? <>
+      <strong className={`scenario-${scenario.winner}`}>{optionLabel[scenario.winner]} à {formatDuration(scenario.result.month)}</strong>
+      <span>{formatEuro(Math.abs(scenario.result.advantage))} d’écart</span>
+    </> : <strong>Votre simulation</strong>}</div>
+    <button type="button" className="button button-primary" onClick={() => {
+      if (tab === 'results') onChange('inputs')
+      else onReview()
+    }}>{tab === 'results' ? 'Modifier' : 'Voir le résultat'} <Icon name="arrow" size={15} /></button>
+  </div>
 }
 
-function syncLegacyRoute() {
-  if (typeof window === 'undefined') {
-    return '/'
-  }
-
-  if (window.location.pathname === '/form') {
-    window.history.replaceState({}, '', `${window.location.origin}${window.location.search}#/form`)
-    return '/form'
-  }
-
-  return getCurrentRoute()
+function SaveFields({ dialog, busy, onSave }) {
+  const [name, setName] = useState(dialog.entry?.name ?? '')
+  return <form onSubmit={(event) => { event.preventDefault(); onSave(name) }}>
+    <p>Cette simulation est enregistrée dans ce navigateur.</p>
+    <div className="field"><label htmlFor="saved-name">Nom de la simulation</label><div className="field-control">
+      <input id="saved-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Ex. Appartement à Nantes" maxLength={80} />
+    </div></div>
+    <div className="dialog-actions">
+      <button type="submit" className="button button-primary" disabled={busy}>{dialog.entry ? 'Mettre à jour' : 'Enregistrer'}</button>
+      {dialog.entry && <button type="button" className="button button-quiet" disabled={busy} onClick={() => onSave(name, true)}>Créer une copie</button>}
+    </div>
+  </form>
 }
 
-function SiteFooter() {
-  return (
-    <footer className="rounded-2xl border border-slate-800 bg-slate-900/95 px-4 py-4 shadow-[0_20px_60px_rgba(2,6,23,0.3)] sm:px-5">
-      <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-        <div className="flex items-start gap-3">
-          <img
-            src={assetUrl('favicon.svg')}
-            alt="Logo Louer ou acheter"
-            className="h-11 w-11 shrink-0 rounded-xl border border-slate-800 bg-slate-950 p-2"
-          />
-          <div>
-            <p className="text-sm font-semibold text-slate-100">Louer ou acheter</p>
-            <p className="mt-1 text-sm leading-6 text-slate-400">
-              Simulateur achat vs location. Merci à Chicago Boy pour l'inspiration du projet.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <a
-            href="https://github.com/amorelpouliquen/acheter-ou-louer"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-h-10 items-center rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm font-medium text-slate-200 transition hover:border-cyan-700 hover:text-cyan-200"
-          >
-            GitHub du projet
-          </a>
-          <a
-            href="https://x.com/ChicagoBoyFR"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-h-10 items-center rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm font-medium text-slate-200 transition hover:border-cyan-700 hover:text-cyan-200"
-          >
-            Inspiration : @ChicagoBoyFR
-          </a>
-        </div>
-      </div>
-    </footer>
-  )
-}
-
-function SimulatorPage({
-  inputs,
-  setInputs,
-  formatCurrency,
-  formatNumber,
-  normalizeInputs,
-  onOpenQuestionnaire,
-  sharedScenario,
-}) {
-  const [savedScenarios, setSavedScenarios] = useState(() => readLocalBackup())
+export default function App() {
+  const [initial] = useState(() => readLocation(window.location))
+  const [route, setRoute] = useState(initial.path)
+  const [draft, setDraft] = useState(initial.shared?.inputs ?? DEFAULT_INPUTS)
+  const [shared, setShared] = useState(initial.shared ? (initial.shared.legacy ? 'legacy' : 'current') : null)
+  const [badLink, setBadLink] = useState(initial.invalid)
+  const [guideStep, setGuideStep] = useState(0)
+  const [mobileTab, setMobileTab] = useState('inputs')
+  const [scenarios, setScenarios] = useState([])
+  const [storageStatus, setStorageStatus] = useState('loading')
   const [selectedIds, setSelectedIds] = useState([])
-  const [isStorageReady, setIsStorageReady] = useState(false)
-  const [latestShare, setLatestShare] = useState(null)
-  const [isMobileViewport, setIsMobileViewport] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 1024 : false,
-  )
-  const [activeSection, setActiveSection] = useState('params')
-  const paramsRef = useRef(null)
-  const resultsRef = useRef(null)
-  const compareRef = useRef(null)
-  const libraryRef = useRef(null)
+  const [activeId, setActiveId] = useState(null)
+  const [dialog, setDialog] = useState(null)
+  const [notice, setNotice] = useState('')
+  const [storageError, setStorageError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [formKey, setFormKey] = useState(0)
+  const store = useRef(null)
+  const channel = useRef(null)
+  const validation = useMemo(() => validateInputs(draft), [draft])
+  const scenario = useMemo(() => calculateScenario(draft), [draft])
+  const guided = route === '/form'
 
   useEffect(() => {
-    let active = true
+    const migrated = migrateLocation(window.location, initial)
+    if (migrated) window.history.replaceState({}, '', migrated)
+    if (window.location.hash === '#confidentialite') scrollTo('confidentialite')
+    function syncHistory(event) {
+      if (event.type === 'hashchange' && window.location.hash === '#main-content') return
+      const session = readLocation(window.location)
+      setRoute(session.path)
+      setMobileTab('inputs')
+      setGuideStep(0)
+      setBadLink(session.invalid)
+      if (session.shared) {
+        setActiveId(null)
+        setDraft(session.shared.inputs)
+        setShared(session.shared.legacy ? 'legacy' : 'current')
+      }
+      if (window.location.hash === '#confidentialite') scrollTo('confidentialite')
+    }
+    window.addEventListener('popstate', syncHistory)
+    window.addEventListener('hashchange', syncHistory)
+    return () => {
+      window.removeEventListener('popstate', syncHistory)
+      window.removeEventListener('hashchange', syncHistory)
+    }
+  }, [initial])
 
-    readPersistedScenarios().then((scenarios) => {
-      if (active) {
-        const mergedScenarios =
-          sharedScenario && !scenarios.some((entry) => entry.id === sharedScenario.id)
-            ? [sharedScenario, ...scenarios]
-            : scenarios
-
-        setSavedScenarios(mergedScenarios)
-        if (sharedScenario) {
-          setSelectedIds((current) => [sharedScenario.id, ...current].slice(0, 3))
+  useEffect(() => {
+    let disposed = false
+    let localStore
+    if (typeof BroadcastChannel !== 'undefined') channel.current = new BroadcastChannel('louer-ou-acheter-v2')
+    async function refresh() {
+      if (!localStore) return
+      try {
+        const entries = await localStore.list()
+        if (!disposed) {
+          setScenarios(entries)
+          setStorageStatus('ready')
         }
-        setIsStorageReady(true)
+      } catch {
+        if (!disposed) setStorageStatus('error')
       }
+    }
+    createScenarioStore().then((opened) => {
+      if (disposed) {
+        opened.close()
+        return
+      }
+      localStore = opened
+      store.current = opened
+      refresh()
+    }).catch(() => { if (!disposed) setStorageStatus('error') })
+    window.addEventListener('storage', refresh)
+    window.addEventListener('focus', refresh)
+    channel.current?.addEventListener('message', refresh)
+    return () => {
+      disposed = true
+      window.removeEventListener('storage', refresh)
+      window.removeEventListener('focus', refresh)
+      channel.current?.close()
+      localStore?.close()
+    }
+  }, [])
+
+  function navigate(destination, results = false) {
+    const [path, hash] = destination.split('#')
+    if (destination !== window.location.pathname + window.location.search + window.location.hash) {
+      window.history.pushState({}, '', destination)
+    }
+    setRoute(path)
+    if (path === '/form') setGuideStep(0)
+    setMobileTab(results ? 'results' : 'inputs')
+    scrollTo(hash || (results ? 'result-heading' : 'page-title'))
+  }
+
+  function intercept(destination) {
+    return (event) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      navigate(destination)
+    }
+  }
+
+  function focusError(key) {
+    if (guided && !document.getElementById(key)) {
+      setGuideStep(validation.essential.includes(key) ? 0 : 1)
+    }
+    requestAnimationFrame(() => {
+      const input = document.getElementById(key)
+      const details = input?.closest('details')
+      if (details) details.open = true
+      input?.focus()
     })
+  }
 
-    return () => {
-      active = false
+  function review() {
+    if (validation.valid) {
+      if (guided) navigate('/', true)
+      else {
+        setMobileTab('results')
+        scrollTo('result-heading')
+      }
+    } else if (guided) focusError(Object.keys(validation.errors)[0])
+    else document.querySelector('.form-panel')?.requestSubmit()
+  }
+
+  function updateField(key, value) {
+    setDraft((current) => {
+      if (key === 'homeType') return { ...current, homeType: value, acquisitionRate: value === 'neuf' ? 2.5 : 7.5 }
+      return { ...current, [key]: value }
+    })
+  }
+
+  function replaceDraft(inputs, id = null) {
+    setDraft(inputs)
+    setActiveId(id)
+    setShared(null)
+    setBadLink(false)
+    setFormKey((current) => current + 1)
+    if (window.location.search || window.location.hash.startsWith('#simulation=')) {
+      window.history.replaceState({}, '', window.location.pathname)
     }
-  }, [sharedScenario])
+  }
 
-  useEffect(() => {
-    if (!isStorageReady) {
+  function beginDialog(value) {
+    setStorageError('')
+    setDialog(value)
+  }
+
+  async function save(name, copy = false) {
+    const currentStore = store.current
+    if (!currentStore) {
+      setStorageError('Le stockage n’est pas disponible.')
       return
     }
-
-    persistScenarios(savedScenarios)
-  }, [isStorageReady, savedScenarios])
-
-  useEffect(() => {
-    const onResize = () => {
-      setIsMobileViewport(window.innerWidth < 1024)
-    }
-
-    onResize()
-    window.addEventListener('resize', onResize)
-
-    return () => {
-      window.removeEventListener('resize', onResize)
-    }
-  }, [])
-
-  const scenario = useMemo(() => computeScenario(inputs), [inputs])
-  const timeline = useMemo(() => computeTimeline(inputs), [inputs])
-  const sensitivityTimeline = useMemo(
-    () => ({
-      plus: computeSensitivityTimeline(inputs, 1),
-      minus: computeSensitivityTimeline(inputs, -1),
-    }),
-    [inputs],
-  )
-
-  const comparisonScenarios = useMemo(() => {
-    const selected = savedScenarios.filter((item) => selectedIds.includes(item.id))
-    return [
-      {
-        id: 'draft',
-        name: `${(inputs.scenarioName || 'Scénario sans nom').trim()} (brouillon)`,
-        inputs,
-        results: scenario,
-      },
-      ...selected.map((entry) => ({
-        ...entry,
-        results: computeScenario(entry.inputs),
-      })),
-    ].slice(0, 4)
-  }, [inputs, savedScenarios, scenario, selectedIds])
-
-  const buyWins = scenario.advantage > 0
-  const horizonLabel = inputs.horizonYears ?? '—'
-  const purchaseTooltips = {
-    purchasePrice:
-      "Prix de départ du logement. Ce n'est pas une dépense perdue à 100 % si vous revendez.",
-    acquisitionFees:
-      "Principalement notaire et agence. C'est une sortie de cash immédiate, généralement non récupérable.",
-    interestPaid: `Part des mensualités versée à la banque sur ${horizonLabel} ans observés.`,
-    ownerChargesTotal:
-      "Charges de copropriété, taxe foncière et entretien cumulés sur la période choisie.",
-    investedCapitalGain: `Ce que l'apport aurait pu produire à ${formatNumber(inputs.opportunityReturn ?? 0)} % par an s'il restait investi.`,
-    ownerPostLoanInvestmentGain: `Rendement estimé de l'épargne de la mensualité de crédit après la fin du prêt, placée à ${formatNumber(inputs.opportunityReturn ?? 0)} % par an.`,
-    remainingBalance:
-      "Somme restant à rembourser à la banque à la fin de la période observée.",
-    ownerNetCost: `Coût net achat sur ${horizonLabel} ans après prise en compte du patrimoine récupéré, estimé ici à ${formatCurrency(scenario.equityRecovered)}.`,
-  }
-  const rentalTooltips = {
-    totalRentPaid: `Total des loyers versés sur ${horizonLabel} ans avec inflation des loyers.`,
-    renterChargesTotal: 'Total des charges supportées en tant que locataire sur la période.',
-    renterInvestmentGain: `Gain cumulé du capital laissé placé à ${formatNumber(inputs.opportunityReturn ?? 0)} % par an.`,
-    rentNetCost: "Loyers et charges, moins le rendement du capital que vous n'avez pas immobilisé dans l'achat.",
-  }
-
-  function updateInput(key, value) {
-    setInputs((current) => normalizeInputs({ ...current, [key]: value }))
-  }
-
-  function updatePricingMode(mode) {
-    setInputs((current) => normalizeInputs({ ...current, pricingMode: mode }))
-  }
-
-  function saveScenario() {
-    const entry = {
-      id: crypto.randomUUID(),
-      name: inputs.scenarioName.trim() || `Scénario ${savedScenarios.length + 1}`,
+    const entry = dialog.entry
+    const input = validation.inputs
+    const next = {
+      id: !copy && entry ? entry.id : crypto.randomUUID(),
+      name: name.trim() || `Simulation · ${formatEuro(validation.price)}`,
       createdAt: new Date().toISOString(),
-      inputs,
+      inputs: input,
+      migrated: false,
     }
-    const shareUrl = buildShareUrl(entry)
-
-    setSavedScenarios((current) => [entry, ...current])
-    setSelectedIds((current) => [entry.id, ...current].slice(0, 3))
-    setLatestShare({ id: entry.id, url: shareUrl })
-    setActiveSection('library')
-
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(shareUrl).catch(() => undefined)
+    setBusy(true)
+    try {
+      await currentStore.put(next)
+      setScenarios((current) => [next, ...current.filter((item) => item.id !== next.id)])
+      setActiveId(next.id)
+      setDialog(null)
+      setNotice('Simulation enregistrée.')
+      channel.current?.postMessage('updated')
+    } catch {
+      setStorageError('Enregistrement impossible. Vous pouvez partager ou copier le lien pour retrouver votre simulation.')
+    } finally {
+      setBusy(false)
     }
   }
 
-  function copyCurrentScenarioShareUrl() {
-    const entry = {
-      id: crypto.randomUUID(),
-      name: inputs.scenarioName.trim() || 'Scenario en cours',
-      createdAt: new Date().toISOString(),
-      inputs,
+  async function remove(entry) {
+    setBusy(true)
+    try {
+      await store.current.remove(entry.id)
+      setScenarios((current) => current.filter((item) => item.id !== entry.id))
+      setSelectedIds((current) => current.filter((id) => id !== entry.id))
+      if (activeId === entry.id) setActiveId(null)
+      setDialog(null)
+      setNotice('Simulation supprimée.')
+      channel.current?.postMessage('updated')
+    } catch {
+      setStorageError('Suppression impossible dans ce navigateur.')
+    } finally {
+      setBusy(false)
     }
-    const shareUrl = buildShareUrl(entry)
-
-    setLatestShare({ id: entry.id, url: shareUrl })
-
-    if (navigator.clipboard?.writeText) {
-      return navigator.clipboard.writeText(shareUrl).catch(() => undefined)
-    }
-
-    return Promise.resolve()
   }
 
-  function loadScenario(entry) {
-    setInputs(normalizeInputs(entry.inputs))
-    setActiveSection('params')
+  function shareDraft(inputs) {
+    beginDialog({ kind: 'share', url: makeShareUrl(window.location, inputs) })
   }
 
-  function deleteScenario(id) {
-    setSavedScenarios((current) => current.filter((item) => item.id !== id))
-    setSelectedIds((current) => current.filter((item) => item !== id))
+  function changeGuideStep(step) {
+    setGuideStep(step)
+    scrollTo('form-heading')
   }
 
-  function toggleComparison(id) {
-    setSelectedIds((current) =>
-      current.includes(id) ? current.filter((item) => item !== id) : [id, ...current].slice(0, 3),
-    )
-  }
-
-  function jumpToSection(section) {
-    setActiveSection(section)
-    const refMap = {
-      params: paramsRef,
-      results: resultsRef,
-      compare: compareRef,
-      library: libraryRef,
-    }
-
-    refMap[section]?.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
-
-  const visibleSections = isMobileViewport
-    ? {
-        params: activeSection === 'params',
-        results: activeSection === 'results',
-        compare: activeSection === 'compare',
-        library: activeSection === 'library',
-      }
-    : {
-        params: true,
-        results: true,
-        compare: true,
-        library: true,
-      }
-
-  return (
-    <div className="min-h-screen bg-[#0b1120] text-slate-100">
-      <div className="mx-auto flex w-full max-w-[1580px] flex-col gap-4 px-3 py-3 pb-24 sm:px-4 sm:py-4 xl:px-5 lg:pb-8">
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={onOpenQuestionnaire}
-            className="cta-secondary inline-flex min-h-10 items-center rounded-lg px-4 text-sm font-medium transition"
-          >
-            Questionnaire guidé
-          </button>
-        </div>
-
-        <HeaderSummary
-          buyWins={buyWins}
-          activeSection={activeSection}
-          onSectionChange={jumpToSection}
-          isMobile={isMobileViewport}
-        />
-
-        <div className="grid gap-4">
-          <main className="space-y-4">
-            {visibleSections.params ? (
-              <section ref={paramsRef}>
-                <ScenarioForm
-                  inputs={inputs}
-                  pricingModes={PRICING_MODES}
-                  fieldMeta={FIELD_META}
-                  onInputChange={updateInput}
-                  onPricingModeChange={updatePricingMode}
-                  onCopyShare={copyCurrentScenarioShareUrl}
-                  onSave={saveScenario}
-                  onReset={() => setInputs(normalizeInputs())}
-                  onShowResults={() => jumpToSection('results')}
-                  isMobile={isMobileViewport}
-                />
-              </section>
-            ) : null}
-
-            {visibleSections.results ? (
-              <section ref={resultsRef}>
-                <ResultsSummary
-                  scenario={scenario}
-                  inputs={inputs}
-                  buyWins={buyWins}
-                  purchaseTooltips={purchaseTooltips}
-                  rentalTooltips={rentalTooltips}
-                  timeline={timeline}
-                  sensitivityTimeline={sensitivityTimeline}
-                  formatCurrency={formatCurrency}
-                  isMobile={isMobileViewport}
-                />
-              </section>
-            ) : null}
-
-            {visibleSections.compare ? (
-              <section ref={compareRef}>
-                <ComparisonCards
-                  comparisonScenarios={comparisonScenarios}
-                  formatCurrency={formatCurrency}
-                  isMobile={isMobileViewport}
-                />
-              </section>
-            ) : null}
-
-            {visibleSections.library ? (
-              <section ref={libraryRef}>
-                <ScenarioLibrary
-                  savedScenarios={savedScenarios}
-                  selectedIds={selectedIds}
-                  pricingModes={PRICING_MODES}
-                  latestShare={latestShare}
-                  buildShareUrl={buildShareUrl}
-                  onDelete={deleteScenario}
-                  onLoad={loadScenario}
-                  onToggle={toggleComparison}
-                  formatCurrency={formatCurrency}
-                />
-              </section>
-            ) : null}
-          </main>
-        </div>
-
-        <SiteFooter />
-      </div>
-
-      {isMobileViewport ? (
-        <StickySummaryBar
-          buyWins={buyWins}
-          scenario={scenario}
-          inputs={inputs}
-          formatCurrency={formatCurrency}
-          activeSection={activeSection}
-          onJump={jumpToSection}
-        />
-      ) : null}
-    </div>
-  )
+  return <>
+    <a className="skip-link" href="#main-content">Aller au contenu</a>
+    <Header route={route} onNavigate={intercept} />
+    <main id="main-content" className="shell main-content" tabIndex={-1}>
+      {route === '/' && <LandingHero onNavigate={intercept} />}
+      {guided && <PageIntro title="Questionnaire guidé">Préparez votre comparaison pas à pas.</PageIntro>}
+      {route === '/scenarios' && <PageIntro title="Mes simulations">Retrouvez vos projets et comparez leurs résultats.</PageIntro>}
+      {route === '/methodologie' && <PageIntro title="Comment ça marche ?">La méthode de calcul, les hypothèses et la confidentialité de vos données.</PageIntro>}
+      {notice && <div className="message success" role="status"><span><Icon name="check" size={17} /> {notice}</span>
+        <button type="button" className="icon-button" aria-label="Masquer la confirmation" onClick={() => setNotice('')}><Icon name="close" size={17} /></button></div>}
+      {route === '/' && shared && <p className="message info">{shared === 'legacy'
+        ? 'Ancien lien ouvert. Les paramètres sont repris et le résultat est recalculé avec la nouvelle méthode.'
+        : 'Simulation partagée ouverte. Enregistrez-la pour la retrouver dans ce navigateur.'}</p>}
+      {route === '/' && badLink && <p className="message error" role="alert">Ce lien de simulation est incomplet ou illisible. Vous pouvez saisir un nouveau projet.</p>}
+      {(route === '/' || guided) && <div className={`workspace ${guided ? 'workspace-guide' : `mobile-view-${mobileTab}`}`}>
+        <SimulationForm key={`${route}-${formKey}`} draft={draft} validation={validation} onChange={updateField}
+          onMode={(mode) => setDraft((current) => changePricingMode(current, mode))}
+          onReview={review} onExample={() => replaceDraft(EXAMPLE_INPUTS)}
+          onReset={() => beginDialog({ kind: 'reset' })}
+          guideStep={guided ? guideStep : null} onGuideStep={changeGuideStep} focusError={focusError} />
+        {guided ? <GuideProgress step={guideStep} onStep={changeGuideStep} /> : <Results scenario={scenario}
+          onSave={() => beginDialog({ kind: 'save', entry: scenarios.find((entry) => entry.id === activeId) })}
+          onShare={() => shareDraft(validation.inputs)} onMethod={intercept('/methodologie')} />}
+      </div>}
+      {route === '/scenarios' && <ScenarioLibrary scenarios={scenarios} current={scenario} status={storageStatus} selectedIds={selectedIds}
+        onToggle={(id) => setSelectedIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id].slice(0, 3))}
+        onLoad={(entry) => { replaceDraft(entry.inputs, entry.id); navigate('/', Boolean(calculateScenario(entry.inputs))) }}
+        onDelete={(entry) => beginDialog({ kind: 'delete', entry })} onShare={shareDraft} onNavigate={intercept} />}
+      {route === '/methodologie' && <Methodology />}
+    </main>
+    <Footer onNavigate={intercept} />
+    {route === '/' && <MobileBar scenario={scenario} tab={mobileTab} onReview={review} onChange={(tab) => {
+      setMobileTab(tab)
+      scrollTo('form-heading')
+    }} />}
+    {dialog && <Dialog title={{ share: 'Partager la simulation', save: 'Enregistrer la simulation', delete: 'Supprimer la simulation ?', reset: 'Réinitialiser le projet ?' }[dialog.kind]}
+      onClose={() => { if (!busy) setDialog(null) }}>
+      {dialog.kind === 'share' && <ShareDialogContent url={dialog.url} />}
+      {dialog.kind === 'save' && <SaveFields dialog={dialog} busy={busy} onSave={save} />}
+      {dialog.kind === 'delete' && <>
+        <p>« {dialog.entry.name} » sera supprimée de ce navigateur.</p>
+        <div className="dialog-actions"><button type="button" className="button button-danger" disabled={busy} onClick={() => remove(dialog.entry)}>Supprimer</button>
+          <button type="button" className="button button-quiet" disabled={busy} onClick={() => setDialog(null)}>Annuler</button></div>
+      </>}
+      {dialog.kind === 'reset' && <>
+        <p>Les modifications du projet en cours seront effacées.</p>
+        <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => {
+          replaceDraft(DEFAULT_INPUTS)
+          setDialog(null)
+          setMobileTab('inputs')
+          scrollTo('form-heading')
+        }}>Réinitialiser</button><button type="button" className="button button-quiet" onClick={() => setDialog(null)}>Annuler</button></div>
+      </>}
+      {storageError && <p className="message error" role="alert">{storageError}</p>}
+    </Dialog>}
+  </>
 }
-
-function App() {
-  const [route, setRoute] = useState(() => syncLegacyRoute())
-  const [inputs, setInputs] = useState(() => normalizeInputs())
-  const [sharedScenario] = useState(() => readSharedScenarioFromUrl())
-
-  useEffect(() => {
-    const syncRoute = () => {
-      setRoute(syncLegacyRoute())
-    }
-
-    syncRoute()
-    window.addEventListener('popstate', syncRoute)
-    window.addEventListener('hashchange', syncRoute)
-
-    return () => {
-      window.removeEventListener('popstate', syncRoute)
-      window.removeEventListener('hashchange', syncRoute)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!sharedScenario) {
-      return
-    }
-
-    setInputs(sharedScenario.inputs)
-    setRoute('/')
-  }, [sharedScenario])
-
-  function navigate(nextRoute) {
-    const target = nextRoute === '/form' ? '#/form' : '#/'
-    window.history.pushState({}, '', target)
-    setRoute(nextRoute === '/form' ? '/form' : '/')
-  }
-
-  function handleQuestionnaireComplete(nextInputs) {
-    setInputs(normalizeInputs(nextInputs))
-    navigate('/')
-  }
-
-  if (route === '/form') {
-    return (
-      <QuestionnaireRoute
-        inputs={inputs}
-        pricingModes={PRICING_MODES}
-        normalizeInputs={normalizeInputs}
-        onComplete={handleQuestionnaireComplete}
-        onExit={() => navigate('/')}
-        formatCurrency={formatCurrency}
-        formatNumber={formatNumber}
-      />
-    )
-  }
-
-  return (
-    <SimulatorPage
-      inputs={inputs}
-      setInputs={setInputs}
-      formatCurrency={formatCurrency}
-      formatNumber={formatNumber}
-      normalizeInputs={normalizeInputs}
-      onOpenQuestionnaire={() => navigate('/form')}
-      sharedScenario={sharedScenario}
-    />
-  )
-}
-
-export default App

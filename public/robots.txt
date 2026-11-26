@@ -1,2 +1,3 @@
 User-agent: *
 Allow: /
+Sitemap: https://acheter-ou-louer.morelpouliquen.com/sitemap.xml
