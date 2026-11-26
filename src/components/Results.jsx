@@ -83,14 +83,41 @@ function WealthChart({ scenario, real }) {
   )
 }
 
-function Metric({ side, icon, wealth, monthly }) {
+function SummaryComparison({ scenario, realFactor = 1 }) {
+  const rows = [
+    [
+      'Patrimoine net',
+      'À l’horizon choisi',
+      scenario && formatEuro(scenario.result.buy / realFactor),
+      scenario && formatEuro(scenario.result.rent / realFactor),
+    ],
+    [
+      'Budget logement',
+      'Par mois au départ',
+      scenario && formatEuro(scenario.monthlyBuy),
+      scenario && formatEuro(scenario.monthlyRent),
+    ],
+  ]
+
   return (
-    <div className={`metric metric-${side}`}>
-      <div className="metric-label"><span><Icon name={icon} size={17} /></span>{optionLabel[side]}</div>
-      <div className="metric-value">{formatEuro(wealth)}</div>
-      <div className="metric-caption">de patrimoine net</div>
-      <div className="metric-monthly"><strong>{formatEuro(monthly)}</strong> / mois au départ</div>
-    </div>
+    <table className="summary-comparison" aria-label="Comparaison achat et location">
+      <thead>
+        <tr>
+          <th scope="col">Indicateur</th>
+          <th scope="col"><span className="summary-option option-buy">Achat</span></th>
+          <th scope="col"><span className="summary-option option-rent">Location</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([label, detail, buy, rent]) => (
+          <tr key={label}>
+            <th scope="row">{label}<small>{detail}</small></th>
+            <td>{buy ?? '—'}</td>
+            <td>{rent ?? '—'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   )
 }
 
@@ -176,14 +203,15 @@ function ScenarioResults({ scenario, onSave, onShare, onMethod }) {
         {inputs.inflation > 0 && <button className="button button-small button-quiet" type="button" aria-pressed={realActive} onClick={() => setReal(!realActive)}>Euros d’aujourd’hui</button>}
       </div>
       <div className={`verdict verdict-${favored}`}>
-        <span className="verdict-icon"><Icon name={favored === 'rent' ? 'key' : favored === 'buy' ? 'home' : 'graph'} size={23} /></span>
-        <div><strong>{slogan}</strong><p>{favored === 'tie' ? 'Moins d’un euro d’écart avec ces hypothèses.' : <><b>{difference < 0.5 ? 'Moins de 1 €' : formatEuro(difference)}</b> de patrimoine net supplémentaire</>}</p></div>
+        <span className="verdict-icon"><Icon name={favored === 'rent' ? 'key' : favored === 'buy' ? 'home' : 'graph'} size={20} /></span>
+        <div className="verdict-text">
+          <strong>{slogan}</strong>
+          <p>{favored === 'tie' ? 'Moins d’un euro d’écart avec ces hypothèses.' : 'Écart de patrimoine net à l’horizon choisi'}</p>
+        </div>
+        {favored !== 'tie' && <b className="verdict-amount">{difference < 0.5 ? 'Moins de 1 €' : '+' + formatEuro(difference)}</b>}
       </div>
-      {fragile && <p className="fragility">Le verdict change avec certaines des variantes ci-dessous.</p>}
-      <div className="metric-grid">
-        <Metric side="buy" icon="home" wealth={result.buy / realFactor} monthly={scenario.monthlyBuy} />
-        <Metric side="rent" icon="key" wealth={result.rent / realFactor} monthly={scenario.monthlyRent} />
-      </div>
+      {fragile && <p className="fragility">Le résultat peut s’inverser si les hypothèses varient.</p>}
+      <SummaryComparison scenario={scenario} realFactor={realFactor} />
       <div className="assumptions">
         <span>Bien {formatRate(inputs.growthHome)}/an</span><span>Loyer {formatRate(inputs.growthRent)}/an</span>
         <span>Épargne {formatRate(inputs.returnRate)}/an</span><span>Revente {formatRate(inputs.saleRate)} de frais</span>
@@ -203,13 +231,15 @@ function ScenarioResults({ scenario, onSave, onShare, onMethod }) {
 function EmptyResult() {
   return (
     <section className="panel result-overview result-empty">
-      <div className="panel-heading"><div className="heading-with-icon"><span className="section-icon"><Icon name="graph" /></span><div><h2 id="result-heading" tabIndex={-1}>Votre résultat</h2><p>Il s’affiche dès que le projet est renseigné.</p></div></div></div>
-      <div className="empty-results-body">
-        <div className="empty-results-symbol"><Icon name="graph" size={38} /></div>
-        <h3>Comparez à budget égal</h3>
-        <p>Renseignez un prix d’achat, un loyer et une durée pour voir le budget mensuel et le patrimoine net de chaque option.</p>
-        <div className="empty-result-labels"><span><Icon name="home" size={16} /> Achat</span><span><Icon name="key" size={16} /> Location</span></div>
+      <div className="panel-heading">
+        <div className="heading-with-icon">
+          <span className="section-icon"><Icon name="graph" /></span>
+          <div><h2 id="result-heading" tabIndex={-1}>Votre résultat</h2><p>Comparaison à budget égal</p></div>
+        </div>
+        <span className="result-status">En attente de saisie</span>
       </div>
+      <SummaryComparison />
+      <p className="empty-result-note">Renseignez un prix d’achat, un loyer et une durée pour afficher les montants.</p>
     </section>
   )
 }

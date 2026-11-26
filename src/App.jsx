@@ -31,33 +31,30 @@ function Header({ route, onNavigate }) {
     <header className="site-header">
       <div className="shell header-inner">
         <a className="brand" href="/" onClick={onNavigate('/')}>
-          <span className="brand-mark"><Icon name="home" size={23} /></span>
+          <span className="brand-mark"><Icon name="home" size={20} /></span>
           <span>Louer ou acheter</span>
         </a>
         <nav aria-label="Navigation principale">
           {routes.map(([path, label]) => <a key={path} href={path} onClick={onNavigate(path)} aria-current={path === route ? 'page' : undefined}>{label}</a>)}
         </nav>
         <a className="button button-quiet header-guide" href={route === '/form' ? '/' : '/form'} onClick={onNavigate(route === '/form' ? '/' : '/form')}>
-          {route === '/form' ? 'Simulateur' : 'Mode guidé'} <Icon name="arrow" size={15} />
+          {route === '/form' ? 'Simulateur' : 'Mode guidé'} <Icon name="arrow" size={16} />
         </a>
       </div>
     </header>
   )
 }
 
-function LandingHero({ onNavigate }) {
+function SimulatorIntro({ onExample }) {
   return (
-    <header className="hero">
+    <header className="page-intro simulator-intro">
       <div>
-        <p className="eyebrow"><span></span> Résidence principale · France</p>
-        <h1 id="page-title" tabIndex={-1}>Louer ou <em>acheter&nbsp;?</em></h1>
-        <p className="hero-description">Comparez le budget mensuel et le patrimoine que chaque option vous laisserait à l’horizon choisi.</p>
+        <h1 id="page-title" tabIndex={-1}>Louer ou acheter&nbsp;?</h1>
+        <p>Comparez le budget mensuel et le patrimoine à long terme pour votre résidence principale.</p>
       </div>
-      <a className="hero-guide" href="/form" onClick={onNavigate('/form')}>
-        <span className="hero-guide-icon"><Icon name="arrow" size={22} /></span>
-        <span><strong>Vous préférez être guidé ?</strong><small>Construisez votre simulation en trois étapes.</small></span>
-        <Icon name="arrow" size={19} />
-      </a>
+      <button type="button" className="button button-quiet example-link" onClick={onExample}>
+        <Icon name="file" size={16} /> Essayer un exemple
+      </button>
     </header>
   )
 }
@@ -316,7 +313,7 @@ export default function App() {
     <a className="skip-link" href="#main-content">Aller au contenu</a>
     <Header route={route} onNavigate={intercept} />
     <main id="main-content" className="shell main-content" tabIndex={-1}>
-      {route === '/' && <LandingHero onNavigate={intercept} />}
+      {route === '/' && <SimulatorIntro onExample={() => replaceDraft(EXAMPLE_INPUTS)} />}
       {guided && <PageIntro title="Questionnaire guidé">Préparez votre comparaison pas à pas.</PageIntro>}
       {route === '/scenarios' && <PageIntro title="Mes simulations">Retrouvez vos projets et comparez leurs résultats.</PageIntro>}
       {route === '/methodologie' && <PageIntro title="Comment ça marche ?">La méthode de calcul, les hypothèses et la confidentialité de vos données.</PageIntro>}
@@ -329,7 +326,7 @@ export default function App() {
       {(route === '/' || guided) && <div className={`workspace ${guided ? 'workspace-guide' : `mobile-view-${mobileTab}`}`}>
         <SimulationForm key={`${route}-${formKey}`} draft={draft} validation={validation} onChange={updateField}
           onMode={(mode) => setDraft((current) => changePricingMode(current, mode))}
-          onReview={review} onExample={() => replaceDraft(EXAMPLE_INPUTS)}
+          onReview={review}
           onReset={() => beginDialog({ kind: 'reset' })}
           guideStep={guided ? guideStep : null} onGuideStep={changeGuideStep} focusError={focusError} />
         {guided ? <GuideProgress step={guideStep} onStep={changeGuideStep} /> : <Results scenario={scenario}

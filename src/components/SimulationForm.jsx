@@ -139,10 +139,16 @@ function Finance({ draft, onChange, field }) {
   )
 }
 
-function DetailsGroup({ title, description, children }) {
+function DetailsGroup({ title, description, icon, children }) {
   return (
     <details className="details-group">
-      <summary><span><strong>{title}</strong><small>{description}</small></span><Icon name="chevron" size={17} /></summary>
+      <summary>
+        <span className="details-label">
+          <Icon name={icon} size={17} />
+          <span><strong>{title}</strong><small>{description}</small></span>
+        </span>
+        <Icon name="chevron" size={16} />
+      </summary>
       {children}
     </details>
   )
@@ -152,7 +158,7 @@ function FocusError({ count }) {
   return count ? <p className="message error" role="alert">Vérifiez les champs signalés pour continuer.</p> : null
 }
 
-export default function SimulationForm({ draft, validation, onChange, onMode, onReview, onExample, onReset, guideStep, onGuideStep, focusError }) {
+export default function SimulationForm({ draft, validation, onChange, onMode, onReview, onReset, guideStep, onGuideStep, focusError }) {
   const [showErrors, setShowErrors] = useState(false)
   const guided = guideStep !== null
   const currentStep = guided ? guides[guideStep] : null
@@ -189,25 +195,24 @@ export default function SimulationForm({ draft, validation, onChange, onMode, on
             <p>{guided ? currentStep.description : 'Comparez deux logements équivalents.'}</p>
           </div>
         </div>
-        {!guided && <button type="button" className="text-button example-link" onClick={onExample}>Essayer un exemple <Icon name="arrow" size={15} /></button>}
       </div>
       {(!guided || guideStep === 0) && <Essentials draft={draft} onMode={onMode} onChange={onChange} field={field} />}
 
       {!guided && <div className="form-details">
-        <DetailsGroup title="Crédit et frais d’achat" description={`Apport ${formatEuro(validation.inputs.downPayment || 0)} · Prêt sur ${validation.inputs.loanYears || '—'} ans`}>
+        <DetailsGroup icon="finance" title="Crédit et frais d’achat" description={`Apport ${formatEuro(validation.inputs.downPayment || 0)} · Prêt sur ${validation.inputs.loanYears || '—'} ans`}>
           <Finance draft={draft} onChange={onChange} field={field} />
         </DetailsGroup>
-        <DetailsGroup title="Charges, entretien et travaux" description="Les dépenses propres à chaque option">
+        <DetailsGroup icon="expenses" title="Charges, entretien et travaux" description="Les dépenses propres à chaque option">
           <div className="details-content field-grid">{chargesKeys.map(field)}</div>
         </DetailsGroup>
-        <DetailsGroup title="Épargne, évolution et revente" description="Les hypothèses à long terme">
+        <DetailsGroup icon="graph" title="Épargne, évolution et revente" description="Les hypothèses à long terme">
           <div className="details-content field-grid">{projectionKeys.map(field)}</div>
         </DetailsGroup>
       </div>}
 
       {guided && guideStep === 1 && <>
         <Finance draft={draft} onChange={onChange} field={field} />
-        <DetailsGroup title="Charges, entretien et travaux" description="Les dépenses propres à chaque option">
+        <DetailsGroup icon="expenses" title="Charges, entretien et travaux" description="Les dépenses propres à chaque option">
           <div className="details-content field-grid">{chargesKeys.map(field)}</div>
         </DetailsGroup>
       </>}
@@ -219,10 +224,10 @@ export default function SimulationForm({ draft, validation, onChange, onMode, on
           setShowErrors(false)
           onGuideStep(guideStep - 1)
         }}>Retour</button>}
+        {!guided && <button className="button button-text" type="button" onClick={() => { setShowErrors(false); onReset() }}><Icon name="reset" size={16} /> Réinitialiser</button>}
         <button className="button button-primary" type="submit">
           {guided && guideStep < 2 ? 'Continuer' : 'Voir le résultat'} <Icon name="arrow" size={17} />
         </button>
-        {!guided && <button className="button button-text" type="button" onClick={() => { setShowErrors(false); onReset() }}><Icon name="reset" size={17} /> Réinitialiser</button>}
       </div>
     </form>
   )
