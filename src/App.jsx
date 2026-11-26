@@ -10,6 +10,8 @@ import Results from './components/Results.jsx'
 import ScenarioLibrary from './components/ScenarioLibrary.jsx'
 import Methodology from './components/Methodology.jsx'
 import Icon from './components/Icons.jsx'
+import facadeCompact from './assets/facade-paris-640.webp'
+import facadeWide from './assets/facade-paris-1280.webp'
 
 const routes = [
   ['/', 'Simulateur'],
@@ -31,7 +33,7 @@ function Header({ route, onNavigate }) {
     <header className="site-header">
       <div className="shell header-inner">
         <a className="brand" href="/" onClick={onNavigate('/')}>
-          <span className="brand-mark"><Icon name="home" size={20} /></span>
+          <span className="brand-mark"><Icon name="doorway" size={21} /></span>
           <span>Louer ou acheter</span>
         </a>
         <nav aria-label="Navigation principale">
@@ -47,14 +49,29 @@ function Header({ route, onNavigate }) {
 
 function SimulatorIntro({ onExample }) {
   return (
-    <header className="page-intro simulator-intro">
-      <div>
+    <header className="simulator-intro">
+      <div className="intro-copy">
+        <p className="intro-category">Résidence principale</p>
         <h1 id="page-title" tabIndex={-1}>Louer ou acheter&nbsp;?</h1>
-        <p>Comparez le budget mensuel et le patrimoine à long terme pour votre résidence principale.</p>
+        <p className="intro-description">Comparez votre budget mensuel et votre patrimoine à l’horizon de votre projet.</p>
+        <button type="button" className="button button-quiet example-link" onClick={onExample}>
+          <Icon name="file" size={16} /> Essayer un exemple
+        </button>
       </div>
-      <button type="button" className="button button-quiet example-link" onClick={onExample}>
-        <Icon name="file" size={16} /> Essayer un exemple
-      </button>
+      <figure className="intro-photo">
+        <img
+          src={facadeCompact}
+          srcSet={`${facadeCompact} 640w, ${facadeWide} 1280w`}
+          sizes="(max-width: 760px) calc(100vw - 28px), (max-width: 1260px) 54vw, 650px"
+          width="1280" height="853" fetchPriority="high" decoding="async"
+          alt="Façade parisienne en pierre de taille, avec balcons en fer forgé."
+        />
+        <figcaption>
+          <span>Façade haussmannienne, Paris</span>
+          <a href="https://commons.wikimedia.org/wiki/File:Immeuble_haussmannien_(34321494015).jpg" target="_blank" rel="noreferrer">Dale Cruse</a>
+          <a href="https://creativecommons.org/licenses/by/2.0/" target="_blank" rel="noreferrer">CC BY 2.0</a>
+        </figcaption>
+      </figure>
     </header>
   )
 }

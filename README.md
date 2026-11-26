@@ -23,3 +23,8 @@ Les liens V2 contiennent les paramètres dans le fragment d’URL et excluent le
 Node.js 22 ou version compatible requise. Installer les dépendances avec `npm ci`, lancer avec `npm run dev` et vérifier avec `npm run check`. Utiliser `npm run deploy:dry-run` pour contrôler le paquet Cloudflare et `npm run deploy` pour déployer avec Wrangler.
 
 Les deux domaines personnalisés restent actifs pour garder l’accès aux scénarios locaux. L’adresse canonique est [acheter-ou-louer.morelpouliquen.com](https://acheter-ou-louer.morelpouliquen.com/).
+
+
+## Crédit photographique
+
+[Immeuble haussmannien](https://commons.wikimedia.org/wiki/File:Immeuble_haussmannien_(34321494015).jpg) par Dale Cruse, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). Le site utilise des versions WebP et un recadrage adapté à l’écran.
